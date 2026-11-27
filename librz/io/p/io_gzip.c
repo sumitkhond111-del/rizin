@@ -165,16 +165,52 @@ static RzIODesc *__open(RzIO *io, const char *pathname, int rw, int mode) {
 		if (!mal) {
 			return NULL;
 		}
-		size_t len;
+		size_t len = 0;
 		ut8 *data = (ut8 *)rz_file_slurp(pathname + 7, &len);
-		int *size = (int *)&mal->size;
-		mal->buf = rz_inflate(data, (int)len, NULL, size);
-		if (mal->buf) {
+		if (!data || !len) {
 			free(data);
-			return rz_io_desc_new(io, &rz_io_plugin_gzip, pathname, rw, mal);
+			free(mal);
+			return NULL;
+		}
+		size_t offset = 0;
+		while (offset < len) {
+			size_t remaining = len - offset;
+			int chunk_in = remaining > INT_MAX ? INT_MAX : (int)remaining;
+			int consumed = 0;
+			int part_size = 0;
+			ut8 *part = rz_inflate(data + offset, chunk_in, &consumed, &part_size);
+			if (!part || consumed <= 0 || part_size < 0 || (ut64)mal->size + (ut32)part_size > UT32_MAX) {
+				free(part);
+				RZ_FREE(mal->buf);
+				mal->size = 0;
+				break;
+			}
+			if (part_size > 0) {
+				ut8 *new_buf = realloc(mal->buf, (size_t)mal->size + (size_t)part_size);
+				if (!new_buf) {
+					free(part);
+					RZ_FREE(mal->buf);
+					mal->size = 0;
+					break;
+				}
+				memcpy(new_buf + mal->size, part, (size_t)part_size);
+				mal->buf = new_buf;
+				mal->size += (ut32)part_size;
+			} else if (!mal->buf) {
+				mal->buf = malloc(1);
+				if (!mal->buf) {
+					free(part);
+					break;
+				}
+			}
+			free(part);
+			offset += (size_t)consumed;
 		}
 		free(data);
-		eprintf("Cannot allocate (%s) %d byte(s)\n", pathname + 9, mal->size);
+		if (mal->buf) {
+			return rz_io_desc_new(io, &rz_io_plugin_gzip, pathname, rw, mal);
+		}
+		eprintf("Cannot allocate (%s) %d byte(s)\n", pathname + 7, mal->size);
 		free(mal);
 	}
 	return NULL;

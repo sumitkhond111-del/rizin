@@ -744,6 +744,37 @@ bool test_rz_io_boundaries(void) {
 	mu_end;
 }
 
+bool test_rz_io_gzip_concatenated(void) {
+	static const ut8 gz_concat[] = {
+		0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x73, 0xf3, 0x0c, 0x0a, 0x0e, 0x01, 0x00,
+		0xe7, 0x2c, 0x25, 0x65, 0x05, 0x00, 0x00, 0x00, 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		0xff, 0x0b, 0x76, 0x75, 0xf6, 0xf7, 0x73, 0x01, 0x00, 0xef, 0xd6, 0xe7, 0x46, 0x06, 0x00, 0x00, 0x00
+	};
+	char *filename = rz_file_temp(NULL);
+	mu_assert_notnull(filename, "rz_file_temp failed");
+	mu_assert_true(rz_file_dump(filename, gz_concat, sizeof(gz_concat), false), "rz_file_dump failed");
+
+	char *uri = rz_str_newf("gzip://%s", filename);
+	mu_assert_notnull(uri, "rz_str_newf failed");
+
+	RzIO *io = rz_io_new();
+	RzIODesc *desc = rz_io_open(io, uri, RZ_PERM_R, 0);
+	mu_assert_notnull(desc, "rz_io_open gzip:// failed");
+	mu_assert_eq(rz_io_desc_size(desc), 11, "unexpected concatenated gzip size");
+
+	ut8 buf[12] = { 0 };
+	mu_assert_eq(rz_io_desc_read_at(desc, 0, buf, 11), 11, "rz_io_desc_read_at failed");
+	mu_assert_memeq(buf, (const ut8 *)"FIRSTSECOND", 11, "concatenated gzip content mismatch");
+
+	rz_io_close_all(io);
+	rz_io_free(io);
+	rz_file_rm(filename);
+	free(uri);
+	free(filename);
+
+	mu_end;
+}
+
 bool all_tests(void) {
 	mu_run_test(test_rz_io_read_at_mapped);
 	mu_run_test(test_rz_io_nread_at);
@@ -764,6 +795,7 @@ bool all_tests(void) {
 	mu_run_test(test_rz_io_map_del_on_close);
 	mu_run_test(test_rz_io_map_del_on_close_all);
 	mu_run_test(test_rz_io_boundaries);
+	mu_run_test(test_rz_io_gzip_concatenated);
 	return tests_passed != tests_run;
 }
 
