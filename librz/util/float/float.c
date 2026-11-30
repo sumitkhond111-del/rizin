@@ -1977,6 +1977,34 @@ RZ_API RZ_OWN RzFloat *rz_float_convert(RZ_NONNULL RzFloat *f, RzFloatFormat for
 	rz_return_val_if_fail(f, NULL);
 
 	if (rz_float_is_nan(f)) {
+		if (f->r == format) {
+			RzFloat *ret = rz_float_dup(f);
+			if (ret && rz_float_detect_spec(f) == RZ_FLOAT_SPEC_SNAN) {
+				ut32 exp_start = rz_float_get_format_info(format, RZ_FLOAT_INFO_MAN_LEN);
+				ut32 quiet_bit = (format == RZ_FLOAT_IEEE754_BIN_80) ? exp_start - 2 : exp_start - 1;
+				rz_bv_set(ret->s, quiet_bit, true);
+				/* Quieting a signaling NaN raises the invalid-operation
+				 * exception, like the SoftFloat conversions below do. */
+				ret->exception |= RZ_FLOAT_E_INVALID_OP;
+			}
+			return ret;
+		}
+		if (f->r < RZ_FLOAT_BINARY_FORMAT_COUNT && format < RZ_FLOAT_BINARY_FORMAT_COUNT &&
+			softfloat_convert_table[f->r][format]) {
+			/* SoftFloat binary conversions preserve sign and NaN payload
+			 * (left-aligned) and quiet signaling NaNs with invalid-op. */
+			if (!set_float_rounding_mode(mode)) {
+				return NULL;
+			}
+			softfloat_exceptionFlags = 0;
+			RzFloat *ret = softfloat_convert_table[f->r][format](f);
+			if (ret) {
+				ret->exception |= f->exception;
+			} else {
+				softfloat_exceptionFlags = 0;
+			}
+			return ret;
+		}
 		RzFloat *ret = rz_float_new_qnan(format);
 		if (ret) {
 			rz_float_set_sign(ret, rz_float_get_sign(f));

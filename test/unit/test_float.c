@@ -1880,6 +1880,43 @@ bool float_convert_snan_test(void) {
 	mu_assert_false(converted->exception & RZ_FLOAT_E_INVALID_OP, "qNaN conversion does not raise invalid operation");
 	rz_float_free(converted);
 	rz_float_free(qnan32);
+
+	/* Same-format NaN conversion preserves payload and sign (#7131). */
+	RzFloat *snan64 = rz_float_new_from_ut64_as_f64(0x7ff0000000000042ULL);
+	converted = rz_float_convert(snan64, RZ_FLOAT_IEEE754_BIN_64, RZ_FLOAT_RMODE_RNE);
+	mu_assert_streq_free(rz_float_as_hex_string(converted, true), "0x7ff8000000000042",
+		"same-format binary64 sNaN conversion quiets while preserving payload");
+	mu_assert_true(converted->exception & RZ_FLOAT_E_INVALID_OP, "same-format binary64 sNaN raises invalid operation");
+	rz_float_free(converted);
+	rz_float_free(snan64);
+
+	RzFloat *qnan64 = rz_float_new_from_ut64_as_f64(0x7ff8000000000042ULL);
+	converted = rz_float_convert(qnan64, RZ_FLOAT_IEEE754_BIN_64, RZ_FLOAT_RMODE_RNE);
+	mu_assert_streq_free(rz_float_as_hex_string(converted, true), "0x7ff8000000000042",
+		"same-format binary64 qNaN conversion preserves payload");
+	mu_assert_false(converted->exception & RZ_FLOAT_E_INVALID_OP, "same-format binary64 qNaN does not raise invalid operation");
+	rz_float_free(converted);
+	rz_float_free(qnan64);
+
+	RzFloat *neg_snan64 = rz_float_new_from_ut64_as_f64(0xfff0000000000042ULL);
+	converted = rz_float_convert(neg_snan64, RZ_FLOAT_IEEE754_BIN_64, RZ_FLOAT_RMODE_RNE);
+	mu_assert_streq_free(rz_float_as_hex_string(converted, true), "0xfff8000000000042",
+		"same-format negative binary64 sNaN preserves sign and payload");
+	mu_assert_true(converted->exception & RZ_FLOAT_E_INVALID_OP, "same-format negative binary64 sNaN raises invalid operation");
+	rz_float_free(converted);
+	rz_float_free(neg_snan64);
+
+	/* Widening and narrowing round-trip preserves qNaN payload. */
+	RzFloat *qnan32_payload = rz_float_new_from_ut32_as_f32(0x7fc00042U);
+	RzFloat *wide_qnan = rz_float_convert(qnan32_payload, RZ_FLOAT_IEEE754_BIN_64, RZ_FLOAT_RMODE_RNE);
+	RzFloat *narrow_qnan = rz_float_convert(wide_qnan, RZ_FLOAT_IEEE754_BIN_32, RZ_FLOAT_RMODE_RNE);
+	mu_assert_streq_free(rz_float_as_hex_string(narrow_qnan, true), "0x7fc00042",
+		"binary32->binary64->binary32 qNaN round-trip preserves payload");
+	mu_assert_false(narrow_qnan->exception & RZ_FLOAT_E_INVALID_OP, "qNaN round-trip does not raise invalid operation");
+	rz_float_free(narrow_qnan);
+	rz_float_free(wide_qnan);
+	rz_float_free(qnan32_payload);
+
 	mu_end;
 }
 
